@@ -8,7 +8,7 @@
 
 ## 一、与原版 `hr98w/dsh-memory` 的核心差异总览
 
-| 维度 | 原版 `hr98w/dsh-memory` (v0.1.5) | 当前 `@sillht/dsh-memory-lite` (v1.5.1) |
+| 维度 | 原版 `hr98w/dsh-memory` (v0.1.5) | 当前 `@sillht/dsh-memory-lite` (v1.5.2) |
 | --- | --- | --- |
 | **全局记忆安全** | 离线会话整理可以修改 `GLOBAL.md`（容易把单项目细节污染到全局） | **三层物理锁死**（提示词 + 工具 Schema + Host 校验），离线整理只改当前工作区，全局记忆仅支持在插件设置页手动编辑，或对话中由用户明确指令触发 `memory_update` 修改 |
 | **提示词结构** | 英文提示词，底层协议与偏好混写 | **双层解耦中文提示词**：底层协议（勿改）与用户偏好（可自由调整）分离，中文优先并强调沉淀踩坑经验 |
@@ -21,6 +21,17 @@
 ---
 
 ## 二、版本详细变更记录
+
+### [1.5.2] - 2026-12-28（适配 DSH 0.4.x 并清理 0.3.x 历史兼容补丁）
+
+> **Breaking Change**：本版本起不再兼容 DSH `0.3.x` 及更早版本，`engines.dsh` 调整为 `>=0.4.0-rc.1 <1.0.0-0`。关联单据：[Issue #35](https://github.com/sillht/dsh-memory-lite/issues/35) / [PR #36](https://github.com/sillht/dsh-memory-lite/pull/36)
+
+- **为什么要改**：DSH 升级到 `0.4.0-rc.1` 后，旧版 `engines.dsh` 上限 `<0.4.0-0` 会直接拦截安装/加载，且早期针对 `0.3.x` 的 `connection` 补丁、`compaction-spine/shadow` 清理路径和本地 RPC 校验脚本均已过期。
+- **具体改动**：
+  1. **版本范围与依赖对齐**（`package.json`、`pnpm-lock.yaml`）：`engines.dsh` 改为 `>=0.4.0-rc.1 <1.0.0-0`，`engines.node` 对齐为 `^24.22.3 || >=26.13.1`，`@deepseek-ai/cordis`（`peerDependencies` / `devDependencies`）升至 `^4.3.0`。
+  2. **移除冗余补丁与死路径**（`cordis.patch.yml`、`src/consolidation-cleanup.ts`、`tests/consolidation-cleanup.spec.ts`）：DSH `0.4+` 的 Connection 已内部处理 `webServer` 注入，移除对 `connection` row 的覆写；删除已不存在的 `compaction-spine/shadow` 清理路径并更新单测。
+  3. **校验脚本、兼容测试与文档同步**（`scripts/check-memory-rpc.mjs`、`tests/connection-compat.spec.ts`、`README.md`、`README.en.md`、`AGENTS.md`、`CONTRIBUTING.md`、`docs/architecture.md`、`docs/development.md`、`docs/session-consolidation.md`）：适配 DSH `0.4.0-rc.1` 的 2 参数 `HostConnectionService`、`connection:authentication` 与 `connectionInject = []`，并清理文档中遗留的 `0.3.0-rc.1+` / `shadow` 描述与 `1.5.0` 版本徽章。
+  4. **测试基线**：`pnpm run check` 在 `@deepseek-ai/cordis@4.3.0` 下通过（19 个测试文件 / 188 项单测）。
 
 ### [1.5.1] - 2026-12-15（支持云端远程访问记忆设置页与渐进式 owner RPC 鉴权）
 
