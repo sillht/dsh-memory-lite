@@ -6,7 +6,7 @@
 
 ## 1. 当前实现状态
 
-截至 **v1.4.0**，完整整理闭环均已落地并通过 19 个测试文件 / 166 项单测与真实 DSH Desktop / Web 验证，核心特性包括：稳定输入冻结、来源 Workspace proposal 严格校验、原生 `ctx.llm.prepareCall()` 真·无痕多轮整理、可选「保留整理审计会话」模式、插件级点击排队串行队列、畸形 JSON 自动重试 1 次、精准 `timeout` 分类与失败态持久化指引、`in-chat-committed` 后继用户消息判定与「重新整理」入口、Workspace CAS 提交、跨 source revision 的 pending recovery、`sessions/consolidate` / `skip` / `unskip` RPC、真实路径脱敏 Debug 日志、整理模型选择、缺失会话/损坏文件容错加固，以及 DSH `0.3.0-rc.1+` 兼容（`dsh-session-store`、`sessionData.getStatesFromCache` 冷标题、排除 `subagent`/`side` 附属会话与分叉会话标记）。
+截至 **v1.4.0**，完整整理闭环均已落地并通过 19 个测试文件 / 166 项单测与真实 DSH Desktop / Web 验证，核心特性包括：稳定输入冻结、来源 Workspace proposal 严格校验、原生 `ctx.llm.prepareCall()` 真·无痕多轮整理、可选「保留整理审计会话」模式、插件级点击排队串行队列、畸形 JSON 自动重试 1 次、精准 `timeout` 分类与失败态持久化指引、`in-chat-committed` 后继用户消息判定与「重新整理」入口、Workspace CAS 提交、跨 source revision 的 pending recovery、`sessions/consolidate` / `skip` / `unskip` RPC、真实路径脱敏 Debug 日志、整理模型选择、缺失会话/损坏文件容错加固，以及 DSH `0.4.0-rc.1+` 兼容（`dsh-session-store`、`sessionData.getStatesFromCache` 冷标题、排除 `subagent`/`side` 附属会话与分叉会话标记）。
 
 ## 2. 目标与非目标
 
@@ -14,7 +14,7 @@
 
 - 从一个持久化 Session 的完整逻辑事件中提取可复用的来源 Workspace 记忆（Global 仅支持在插件设置页手动编辑或在对话内通过 `memory_update` 显式修改）；
 - 由模型判断语义，由 Host 决定 scope、校验 proposal、检查 revision 并提交；
-- 默认以无痕模式运行（不留临时会话、不创建 `Memory Consolidation` 工作区、自动清理 shadow/缓存残留），并在开启审计开关时保留可回放的独立 worker Session；
+- 默认以无痕模式运行（不留临时会话、不创建 `Memory Consolidation` 工作区、自动清理缓存残留），并在开启审计开关时保留可回放的独立 worker Session；
 - 成功、无变化、取消、冲突、非法输出和 Provider 失败都有稳定 receipt；
 - 相同 source revision 与 consolidator version 的成功结果幂等，不重复调用模型；
 - 崩溃恢复不能导致重复模型调用、部分 Workspace 写入或无法解释的成功状态。
