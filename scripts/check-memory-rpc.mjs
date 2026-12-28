@@ -1,4 +1,4 @@
-/** Check the shipped Bundle against a real DSH source checkout, without user profiles or model calls.
+/** Check the shipped Bundle against a real DSH 0.4+ source checkout, without user profiles or model calls.
  * Usage: node scripts/check-memory-rpc.mjs /absolute/path/to/deepseek-harness
  */
 import assert from 'node:assert/strict'
@@ -34,45 +34,36 @@ assert(original, 'Standard Web Connection row must exist')
 assert(original.inject.includes('webStartup'), 'Standard Web Connection row must keep its webStartup config dependency')
 const patched = applyEntryPatches([original], patches, warn)
 assert.equal(warnings.length, 0)
-assert.deepEqual(patched[0].config, original.config, 'Preserve authentication and runtime config')
-// The Bundle row replaces entry-level inject, so this also pins every dependency the DSH baseline declares.
-assert.deepEqual(patched[0].inject, [...original.inject, 'webServer'])
-assert.equal(patched[0].inject.includes('webRuntime'), false)
+assert.deepEqual(patched[0], original, 'Do not override the standard Web Connection row')
+assert.deepEqual(patched.map(entry => entry.id), ['connection', 'dsh-memory'])
 
 warnings = []
 const headless = applyEntryPatches([], patches, warn)
 assert.deepEqual(headless.map(entry => entry.id), ['dsh-memory'])
-assert.equal(warnings.length, 1, 'Missing Connection is a skipped-patch warning, not a new Web entry')
-warnings = []
-const other = { id: 'connection', name: 'another-plugin', inject: ['custom'] }
-assert.deepEqual(applyEntryPatches([other], patches, warn)[0], other, 'Do not patch an unrelated id collision')
-assert.equal(warnings.length, 1)
+assert.equal(warnings.length, 0, 'Headless patch should insert dsh-memory cleanly without warnings')
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-memory-rpc-check-'))
 process.env.DSH_HOME = root
 try {
-  for (const [label, entry] of [['unpatched', original], ['patched', patched[0]], ['headless', undefined]]) {
+  for (const [label, entry] of [['web', original], ['headless', undefined]]) {
     const ctx = new Context()
     const routes = new Map()
-    let inject
     try {
       if (entry) {
         await ctx.plugin({ apply(provider) {
           provider.provide('credentials', {})
           provider.provide('webStartup', { trustedHosts: [] })
+          provider.provide('connection:authentication', {})
           provider.provide('webServer', { register(route) {
             routes.set(route.path, route)
             return () => routes.delete(route.path)
           } })
         } })
-        inject = Inject.resolve(connectionInject)
+        const inject = Inject.resolve(connectionInject)
         Inject.resolve(entry.inject, inject)
-        assert('credentials' in inject)
         await ctx.plugin({ inject, apply(provider) {
-          // The row config is evaluated from webStartup; authentication is not invoked because this
-          // check exercises registration ownership, not HTTP.
           assert.deepEqual(provider.webStartup.trustedHosts, [])
-          new HostConnectionService(provider, [], {})
+          new HostConnectionService(provider, [])
         } })
       }
       const fiber = ctx.plugin(memory)
@@ -82,14 +73,8 @@ try {
       for (const runtime of ctx.registry.values()) for (const child of runtime.fibers) {
         if (child.state === 3) try { await child.await() } catch (error) { failures.push(error.message) }
       }
-      const expectsRoute = entry !== undefined && 'webServer' in inject
-      if (entry && !expectsRoute) {
-        assert(failures.some(message => message.includes('webServer')))
-        assert.equal(routes.has('/memory'), false)
-      } else {
-        assert.deepEqual(failures, [])
-        assert.equal(routes.has('/memory'), expectsRoute)
-      }
+      assert.deepEqual(failures, [])
+      assert.equal(routes.has('/memory'), Boolean(entry))
       assert(ctx.get('memoryStore'), 'MemoryStore must load even without Web')
       await fiber.dispose()
       assert.equal(routes.has('/memory'), false, 'RPC route must be disposed with the plugin')
