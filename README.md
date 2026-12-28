@@ -14,7 +14,7 @@
 
 <p align="center">
   <img src="https://badgen.net/badge/version/1.5.0/2563EB" alt="version 1.5.0" />
-  <img src="https://badgen.net/badge/DSH/%3E%3D0.3.0-rc.1/3B82F6" alt="DSH >=0.3.0-rc.1" />
+  <img src="https://badgen.net/badge/DSH/%3E%3D0.4.0-rc.1/3B82F6" alt="DSH >=0.4.0-rc.1" />
   <img src="https://badgen.net/badge/license/MIT/10B981" alt="MIT license" />
 </p>
 
@@ -59,8 +59,8 @@
 
 ### 环境要求
 
-- DeepSeek Harness `>=0.3.0-rc.1 <0.4.0-0`（Desktop 或 `dsh web`；不再兼容 `0.2.x`）
-- 如需从源码构建：Node.js `^22.19.0 || >=24.0.0` 与 `pnpm`
+- DeepSeek Harness `>=0.4.0-rc.1 <1.0.0-0`（Desktop 或 `dsh web`；不再兼容 `0.3.x` 及更早版本）
+- 如需从源码构建：Node.js `^24.22.3 || >=26.13.1` 与 `pnpm`
 
 ### 通过 npm 安装（推荐）
 

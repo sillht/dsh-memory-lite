@@ -3,70 +3,77 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { parse } from 'yaml'
 import { describe, expect, it } from 'vitest'
 
-interface PatchEntry {
+interface InsertEntry {
+  insert?: Array<{ id?: string; name?: string }>
   id?: string
-  name?: string
-  inject?: string[]
-  config?: unknown
 }
 
-const patch: PatchEntry[] = parse(
+const patch: InsertEntry[] = parse(
   readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8'),
 )
-const compatibility = patch.find(entry => entry.id === 'connection')!
 
-/** Mirrors current DSH Connection's caller-owned effect and provider-context service access.
+/** Mirrors DSH 0.4 Connection's caller-owned webServer lookup via owner.get('webServer').
  * Real DSH composition is additionally checked by scripts/check-memory-rpc.mjs.
  */
 class ConnectionFixture extends Service {
   constructor(ctx: Context) { super(ctx, 'connection') }
 
   get rpc() {
-    const owner = this.ctx as Context & { webServer: { register(route: { path: string }): () => void } }
     return {
-      handle: (channel: string) => owner.effect(() => owner.webServer.register({ path: channel })),
+      handle: (channel: string) => {
+        const owner = this.ctx as Context
+        const webServer = owner.get('webServer') as { register(route: { path: string }): () => void } | undefined
+        if (!webServer) throw new Error('missing webServer service on caller context')
+        return owner.effect(() => webServer.register({ path: channel }))
+      },
     }
   }
 }
 
-/** Sibling plugins provide every service the patched Connection row declares. */
-async function providerServices(ctx: Context, routes: Set<string>): Promise<void> {
-  await ctx.plugin({ apply(provider: Context) {
-    provider.provide('credentials', {})
-    provider.provide('webStartup', { trustedHosts: [] })
-    provider.provide('webServer', { register(route: { path: string }) {
-      routes.add(route.path)
-      return () => { routes.delete(route.path) }
-    } })
-  } })
-}
-
-describe('Web Connection compatibility', () => {
-  it('targets only the standard Connection entry and keeps both provider dependencies', () => {
-    expect(compatibility).toEqual({
-      id: 'connection', name: '@deepseek-ai/dsh-client-connection', inject: ['webStartup', 'webServer'],
-    })
-    // The row's own config (trustedHosts and authentication) must stay bundle-owned.
-    expect(compatibility.config).toBeUndefined()
-    expect(compatibility.inject).not.toContain('webRuntime')
+describe('Web Connection compatibility (DSH 0.4+)', () => {
+  it('inserts only dsh-memory without overriding the standard connection row', () => {
+    expect(patch).toEqual([
+      {
+        insert: [
+          {
+            id: 'dsh-memory',
+            name: '@sillht/dsh-memory-lite',
+          },
+        ],
+      },
+    ])
+    expect(patch.find(entry => entry.id === 'connection')).toBeUndefined()
   })
 
-  it('reads webStartup for the provider config and webServer for registration', async () => {
+  it('registers and disposes /memory using the caller-owned webServer service', async () => {
     const ctx = new Context()
     const routes = new Set<string>()
     try {
-      await providerServices(ctx, routes)
       await ctx.plugin({
-        inject: ['credentials', ...compatibility.inject!],
         apply(provider: Context) {
-          // The bundle row evaluates its config from this service before providing Connection.
-          expect((provider as Context & { webStartup: { trustedHosts: string[] } }).webStartup.trustedHosts).toEqual([])
+          provider.provide('credentials', {})
+          provider.provide('webStartup', { trustedHosts: [] })
+          provider.provide('connection:authentication', {})
+          provider.provide('webServer', {
+            register(route: { path: string }) {
+              routes.add(route.path)
+              return () => { routes.delete(route.path) }
+            },
+          })
+        },
+      })
+      await ctx.plugin({
+        inject: ['webStartup', 'connection:authentication'],
+        apply(provider: Context) {
           new ConnectionFixture(provider)
         },
       })
-      const consumer = ctx.plugin({ inject: ['connection'], apply(client: Context) {
-        client.effect(() => client.connection.rpc.handle('/memory', async () => ({ ok: true, value: null })))
-      } })
+      const consumer = ctx.plugin({
+        inject: ['connection', 'webServer'],
+        apply(client: Context) {
+          client.effect(() => client.connection.rpc.handle('/memory', async () => ({ ok: true, value: null })))
+        },
+      })
       await consumer.await()
       expect([...routes]).toEqual(['/memory'])
       await consumer.dispose()
@@ -75,48 +82,10 @@ describe('Web Connection compatibility', () => {
       await ctx.fiber.dispose()
     }
   })
-
-  it('fails the provider config without webStartup', async () => {
-    const ctx = new Context()
-    const routes = new Set<string>()
-    try {
-      await providerServices(ctx, routes)
-      const provider = ctx.plugin({
-        inject: ['credentials', 'webServer'],
-        apply(provider: Context) {
-          (provider as Context & { webStartup: { trustedHosts: string[] } }).webStartup.trustedHosts
-          new ConnectionFixture(provider)
-        },
-      })
-      await expect(provider.await()).rejects.toThrow('cannot get property "webStartup" without inject')
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('fails generic RPC registration without webServer in the provider context', async () => {
-    const ctx = new Context()
-    const routes = new Set<string>()
-    try {
-      await providerServices(ctx, routes)
-      // This is the unpatched row: module dependencies plus the bundle's webStartup only.
-      await ctx.plugin({
-        inject: ['credentials', 'webStartup'],
-        apply(provider: Context) { new ConnectionFixture(provider) },
-      })
-      const consumer = ctx.plugin({ inject: ['connection'], apply(client: Context) {
-        client.effect(() => client.connection.rpc.handle('/memory', async () => ({ ok: true, value: null })))
-      } })
-      await expect(consumer.await()).rejects.toThrow('cannot get property "webServer" without inject')
-      expect(routes.size).toBe(0)
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
 })
 
-describe('DSH 0.3.0 manifest and runtime import compatibility', () => {
-  it('declares engines.dsh for 0.3.x and React 18/19 peer range without bundling DSH runtime packages', () => {
+describe('DSH 0.4 manifest and runtime import compatibility', () => {
+  it('declares engines.dsh for 0.4+ (<1.0.0-0), Node 24/26, Cordis 4.3, and React 18/19 without bundling DSH runtime packages', () => {
     const manifest = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as {
@@ -124,8 +93,10 @@ describe('DSH 0.3.0 manifest and runtime import compatibility', () => {
       peerDependencies?: Record<string, string>
       devDependencies?: Record<string, string>
     }
-    expect(manifest.engines?.dsh).toBe('>=0.3.0-rc.1 <0.4.0-0')
+    expect(manifest.engines?.dsh).toBe('>=0.4.0-rc.1 <1.0.0-0')
+    expect(manifest.engines?.node).toBe('^24.22.3 || >=26.13.1')
     expect(manifest.peerDependencies?.react).toBe('^18.2.0 || ^19.0.0')
+    expect(manifest.peerDependencies?.['@deepseek-ai/cordis']).toBe('^4.3.0')
     expect(Object.keys(manifest.devDependencies ?? {}).filter(name => name.startsWith('@deepseek-ai/dsh-'))).toEqual([])
   })
 

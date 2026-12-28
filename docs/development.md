@@ -4,9 +4,9 @@
 
 ## 环境
 
-- Node.js `^22.19.0 || >=24.0.0`；
+- Node.js `^24.22.3 || >=26.13.1`；
 - pnpm；
-- 一份可运行的 DeepSeek Harness `>=0.3.0-rc.1 <0.4.0-0`，用于最终 Bundle 安装冒烟。
+- 一份可运行的 DeepSeek Harness `>=0.4.0-rc.1 <1.0.0-0`，用于最终 Bundle 安装冒烟。
 
 ## 命令
 
@@ -54,7 +54,7 @@ pnpm run build
 node scripts/check-memory-rpc.mjs /absolute/path/to/deepseek-harness
 ```
 
-脚本使用真实补丁算法和 Connection，检查当前 web-app `connection` row 的 `webStartup` 配置依赖、`webServer` 注册、未打补丁时的子 fiber 失败、路由卸载，以及缺少 Connection 的 Headless 组合。它只创建临时记忆目录并在退出时清理，不启动 HTTP 服务或验证浏览器认证。真实页面仍需按下面步骤人工验证。标准 Headless 没有 `connection` row 时会提示跳过该补丁，不影响启动。
+脚本使用真实补丁算法和 DSH `0.4+` Connection，检查 `cordis.patch.yml` 不会覆写标准 `connection` row、Web 场景下 `/memory` 路由注册与卸载，以及缺少 Connection 的 Headless 组合。它只创建临时记忆目录并在退出时清理，不启动 HTTP 服务或验证浏览器认证。真实页面仍需按下面步骤人工验证。
 
 ```sh
 pnpm run build
@@ -65,7 +65,7 @@ dsh web --no-open
 
 确认：
 
-1. dump config 包含 `id: dsh-memory`（包名 `@sillht/dsh-memory-lite`），且 `connection` row 的 `inject` 同时包含 `webStartup` 与 `webServer`；
+1. dump config 包含 `id: dsh-memory`（包名 `@sillht/dsh-memory-lite`），且不包含对标准 `connection` row 的覆写；
 2. Web boot 打印访问 URL，且没有 `startup failed`、`plugin tree failed to load` 或 missing-service 列表；
 3. `__DSH_BOOT__` 包含 `@sillht/dsh-memory-lite` Client；
 4. 启动页插件清单中的 `/plugins/@sillht/dsh-memory-lite/client.js?rev=...` 返回 Browser bundle，而不是 SPA fallback；

@@ -4,9 +4,9 @@
 
 ## 开发环境
 
-- Node.js `^22.19.0 || >=24.0.0`；
+- Node.js `^24.22.3 || >=26.13.1`；
 - pnpm；
-- 涉及真实 UI 或安装流程时，需要一份运行 DSH `>=0.3.0-rc.1 <0.4.0-0` 的 DeepSeek Harness Web profile。
+- 涉及真实 UI 或安装流程时，需要一份运行 DSH `>=0.4.0-rc.1 <1.0.0-0` 的 DeepSeek Harness Web profile。
 
 ```sh
 pnpm install
@@ -45,4 +45,4 @@ pnpm run check
 
 ## English
 
-Contributions to **DSH Memory Lite** (`@sillht/dsh-memory-lite`) are welcome. Before changing behavior, read [AGENTS.md](AGENTS.md) and the relevant documents under `docs/`. Keep changes scoped, add tests for behavior changes, run `pnpm run check`, and report only checks that were actually executed. UI changes should be verified in a real installed DSH Web settings page (`>=0.3.0-rc.1 <0.4.0-0`), with verification notes or screenshots attached to the PR when helpful.
+Contributions to **DSH Memory Lite** (`@sillht/dsh-memory-lite`) are welcome. Before changing behavior, read [AGENTS.md](AGENTS.md) and the relevant documents under `docs/`. Keep changes scoped, add tests for behavior changes, run `pnpm run check`, and report only checks that were actually executed. UI changes should be verified in a real installed DSH Web settings page (`>=0.4.0-rc.1 <1.0.0-0`), with verification notes or screenshots attached to the PR when helpful.

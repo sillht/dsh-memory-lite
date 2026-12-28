@@ -22,9 +22,6 @@ export function cleanupEphemeralWorkerArtifacts(
   }
   const removed: string[] = []
 
-  const shadowDir = join(dshHome, 'compaction-spine', 'shadow', workerSessionId)
-  if (removeIfPresent(shadowDir, true)) removed.push(shadowDir)
-
   const projCacheFile = join(dshHome, 'storages', 'session_projcache', 'sessions', `${workerSessionId}.json`)
   if (removeIfPresent(projCacheFile, false)) removed.push(projCacheFile)
 

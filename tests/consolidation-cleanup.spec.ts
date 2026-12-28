@@ -17,13 +17,6 @@ describe('cleanupEphemeralWorkerArtifacts', () => {
     const workerId = `session-memory-review-${'a'.repeat(64)}-attempt-1`
     const userId = 'session-11111111-2222-3333-4444-555555555555'
 
-    const workerShadow = join(dshHome, 'compaction-spine', 'shadow', workerId)
-    const userShadow = join(dshHome, 'compaction-spine', 'shadow', userId)
-    mkdirSync(workerShadow, { recursive: true })
-    mkdirSync(userShadow, { recursive: true })
-    writeFileSync(join(workerShadow, 'owner'), '12345')
-    writeFileSync(join(userShadow, 'owner'), '12345')
-
     const projCacheDir = join(dshHome, 'storages', 'session_projcache', 'sessions')
     mkdirSync(projCacheDir, { recursive: true })
     const workerCache = join(projCacheDir, `${workerId}.json`)
@@ -42,13 +35,11 @@ describe('cleanupEphemeralWorkerArtifacts', () => {
 
     const result = cleanupEphemeralWorkerArtifacts(dshHome, workerId)
 
-    expect(result.removed.length).toBeGreaterThanOrEqual(3)
-    expect(existsSync(workerShadow)).toBe(false)
+    expect(result.removed.length).toBe(3)
     expect(existsSync(workerCache)).toBe(false)
     expect(existsSync(workerSessionDir)).toBe(false)
     expect(existsSync(consolidatorWs)).toBe(false)
 
-    expect(existsSync(userShadow)).toBe(true)
     expect(existsSync(userCache)).toBe(true)
     expect(existsSync(userSessionDir)).toBe(true)
   })
@@ -57,10 +48,12 @@ describe('cleanupEphemeralWorkerArtifacts', () => {
     const dshHome = mkdtempSync(join(tmpdir(), 'dsh-memory-cleanup-guard-'))
     roots.push(dshHome)
     const userId = 'session-11111111-2222-3333-4444-555555555555'
-    const userShadow = join(dshHome, 'compaction-spine', 'shadow', userId)
-    mkdirSync(userShadow, { recursive: true })
+    const projCacheDir = join(dshHome, 'storages', 'session_projcache', 'sessions')
+    mkdirSync(projCacheDir, { recursive: true })
+    const userCache = join(projCacheDir, `${userId}.json`)
+    writeFileSync(userCache, '{}')
 
     expect(cleanupEphemeralWorkerArtifacts(dshHome, userId)).toEqual({ removed: [] })
-    expect(existsSync(userShadow)).toBe(true)
+    expect(existsSync(userCache)).toBe(true)
   })
 })
