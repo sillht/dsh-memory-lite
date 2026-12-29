@@ -300,7 +300,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     }, 'dsh-memory: active model catalog')
   })
 
-  ctx.inject(['connection'], (webCtx) => {
+  // DSH 0.4 connection.rpc.handle() resolves webServer from the caller context
+  // (owner.get('webServer')), and WebServer finishes binding asynchronously after
+  // HostConnectionService becomes ready, so wait for both services before registering.
+  ctx.inject(['connection', 'webServer'], (webCtx) => {
     webCtx.effect(() => webCtx.connection.rpc.handle(
       '/memory',
       async (endpoint, payload, signal, peer) => {

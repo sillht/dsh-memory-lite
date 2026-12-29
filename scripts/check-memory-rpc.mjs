@@ -54,10 +54,6 @@ try {
           provider.provide('credentials', {})
           provider.provide('webStartup', { trustedHosts: [] })
           provider.provide('connection:authentication', {})
-          provider.provide('webServer', { register(route) {
-            routes.set(route.path, route)
-            return () => routes.delete(route.path)
-          } })
         } })
         const inject = Inject.resolve(connectionInject)
         Inject.resolve(entry.inject, inject)
@@ -68,6 +64,16 @@ try {
       }
       const fiber = ctx.plugin(memory)
       await fiber.await()
+      if (entry) {
+        // Mirror dsh-host-webserver finishing its async listen() after Connection is already ready.
+        await ctx.plugin({ apply(provider) {
+          provider.provide('webServer', { register(route) {
+            routes.set(route.path, route)
+            return () => routes.delete(route.path)
+          } })
+        } }).await()
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
       const failures = []
       // The root may be active while an optional child failed; inspect every child explicitly.
       for (const runtime of ctx.registry.values()) for (const child of runtime.fibers) {

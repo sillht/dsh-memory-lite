@@ -1,7 +1,10 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { parse } from 'yaml'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { apply, inject } from '../src/index.ts'
 
 interface InsertEntry {
   insert?: Array<{ id?: string; name?: string }>
@@ -11,6 +14,24 @@ interface InsertEntry {
 const patch: InsertEntry[] = parse(
   readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8'),
 )
+
+const originalDshHome = process.env.DSH_HOME
+const tempHomes: string[] = []
+
+function isolatedHome(): string {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-memory-compat-'))
+  tempHomes.push(root)
+  process.env.DSH_HOME = root
+  return root
+}
+
+afterEach(() => {
+  if (originalDshHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = originalDshHome
+  while (tempHomes.length > 0) {
+    rmSync(tempHomes.pop()!, { recursive: true, force: true })
+  }
+})
 
 /** Mirrors DSH 0.4 Connection's caller-owned webServer lookup via owner.get('webServer').
  * Real DSH composition is additionally checked by scripts/check-memory-rpc.mjs.
@@ -30,6 +51,20 @@ class ConnectionFixture extends Service {
   }
 }
 
+async function failedChildMessages(ctx: Context): Promise<string[]> {
+  const failures: string[] = []
+  for (const runtime of ctx.registry.values()) {
+    for (const child of runtime.fibers) {
+      if (child.state === 3) {
+        try { await child.await() } catch (error) {
+          failures.push(error instanceof Error ? error.message : String(error))
+        }
+      }
+    }
+  }
+  return failures
+}
+
 describe('Web Connection compatibility (DSH 0.4+)', () => {
   it('inserts only dsh-memory without overriding the standard connection row', () => {
     expect(patch).toEqual([
@@ -45,7 +80,8 @@ describe('Web Connection compatibility (DSH 0.4+)', () => {
     expect(patch.find(entry => entry.id === 'connection')).toBeUndefined()
   })
 
-  it('registers and disposes /memory using the caller-owned webServer service', async () => {
+  it('mounts real dsh-memory cleanly when connection is ready before async webServer startup', async () => {
+    isolatedHome()
     const ctx = new Context()
     const routes = new Set<string>()
     try {
@@ -54,12 +90,6 @@ describe('Web Connection compatibility (DSH 0.4+)', () => {
           provider.provide('credentials', {})
           provider.provide('webStartup', { trustedHosts: [] })
           provider.provide('connection:authentication', {})
-          provider.provide('webServer', {
-            register(route: { path: string }) {
-              routes.add(route.path)
-              return () => { routes.delete(route.path) }
-            },
-          })
         },
       })
       await ctx.plugin({
@@ -68,16 +98,45 @@ describe('Web Connection compatibility (DSH 0.4+)', () => {
           new ConnectionFixture(provider)
         },
       })
-      const consumer = ctx.plugin({
-        inject: ['connection', 'webServer'],
-        apply(client: Context) {
-          client.effect(() => client.connection.rpc.handle('/memory', async () => ({ ok: true, value: null })))
+      const fiber = ctx.plugin({ inject, apply })
+      await fiber.await()
+
+      expect(await failedChildMessages(ctx)).toEqual([])
+      expect(ctx.get('memoryStore')).toBeDefined()
+      expect([...routes]).toEqual([])
+
+      // Mirror dsh-host-webserver finishing its async listen() after Connection is already ready.
+      await ctx.plugin({
+        apply(provider: Context) {
+          provider.provide('webServer', {
+            register(route: { path: string }) {
+              routes.add(route.path)
+              return () => { routes.delete(route.path) }
+            },
+          })
         },
-      })
-      await consumer.await()
+      }).await()
+      await new Promise(resolve => setTimeout(resolve, 20))
+
+      expect(await failedChildMessages(ctx)).toEqual([])
       expect([...routes]).toEqual(['/memory'])
-      await consumer.dispose()
+
+      await fiber.dispose()
       expect(routes.size).toBe(0)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('loads real dsh-memory cleanly in headless mode without connection or webServer', async () => {
+    isolatedHome()
+    const ctx = new Context()
+    try {
+      const fiber = ctx.plugin({ inject, apply })
+      await fiber.await()
+      expect(await failedChildMessages(ctx)).toEqual([])
+      expect(ctx.get('memoryStore')).toBeDefined()
+      await fiber.dispose()
     } finally {
       await ctx.fiber.dispose()
     }

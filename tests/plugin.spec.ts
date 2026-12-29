@@ -64,6 +64,7 @@ describe('Host Cordis composition', () => {
         },
       },
     })
+    ctx.provide('webServer', {})
     const legacyPersistence = {
       async inspect(id: string) {
         return { meta: { id, createdAt: id === 'session-eligible' ? 2 : 1, cwd: workspaceCwd }, events: [] }
@@ -424,6 +425,7 @@ describe('Host Cordis composition', () => {
         },
       },
     })
+    ctx.provide('webServer', {})
     ctx.provide('sessionPersistence', {
       async inspect(id: string) {
         return { meta: { id, createdAt: 100, cwd: workspaceCwd }, events: [] }
