@@ -102,6 +102,13 @@ export class ConsolidationReceiptError extends Error {
   }
 }
 
+export const DEFAULT_ORPHAN_RECEIPT_GRACE_MS = 10 * 60 * 1000
+
+export interface PruneOrphansOptions {
+  readonly isLiveSession?: (sessionId: string) => boolean
+  readonly minAgeMs?: number
+}
+
 /** Markdown receipt storage with one in-process lock per deterministic review id. */
 export class ConsolidationReceiptStore {
   private readonly locks = new Map<string, Promise<void>>()
@@ -164,6 +171,30 @@ export class ConsolidationReceiptStore {
     }
     rmSync(this.pathFor(reviewId), { force: true })
     return true
+  }
+
+  /** Remove terminal receipts whose source Session no longer exists in Host persistence. */
+  pruneOrphans(existingSessionIds: ReadonlySet<string>, options: PruneOrphansOptions = {}): number {
+    if (!existsSync(this.directory)) return 0
+    const minAgeMs = options.minAgeMs ?? DEFAULT_ORPHAN_RECEIPT_GRACE_MS
+    const nowMs = this.now().getTime()
+    let removed = 0
+    for (const receipt of this.listAll()) {
+      if (existingSessionIds.has(receipt.sourceSessionId)) continue
+      if (receipt.state === 'committing') continue
+      if (this.locks.has(receipt.reviewId)) continue
+      if (options.isLiveSession?.(receipt.sourceSessionId) === true) continue
+      const recordedMs = Date.parse(receipt.completedAt ?? receipt.createdAt)
+      if (!Number.isFinite(recordedMs) || (nowMs - recordedMs) < minAgeMs) continue
+      try {
+        rmSync(this.pathFor(receipt.reviewId), { force: true })
+        removed += 1
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.warn(`dsh-memory: failed to prune orphan receipt ${receipt.reviewId}: ${message}`)
+      }
+    }
+    return removed
   }
 
   timestamp(): string {
@@ -714,6 +745,25 @@ export class InChatConsolidationStore {
 
   list(): ReadonlyMap<string, InChatConsolidationMarker> {
     return this.readAll()
+  }
+
+  /** Remove pending markers whose source Session no longer exists in Host persistence. */
+  pruneOrphans(existingSessionIds: ReadonlySet<string>, options: PruneOrphansOptions = {}): number {
+    const all = this.readAll()
+    if (all.size === 0) return 0
+    const minAgeMs = options.minAgeMs ?? DEFAULT_ORPHAN_RECEIPT_GRACE_MS
+    const nowMs = this.now().getTime()
+    let removed = 0
+    for (const [sessionId, marker] of all) {
+      if (existingSessionIds.has(sessionId)) continue
+      if (options.isLiveSession?.(sessionId) === true) continue
+      const recordedMs = Date.parse(marker.recordedAt)
+      if (!Number.isFinite(recordedMs) || (nowMs - recordedMs) < minAgeMs) continue
+      all.delete(sessionId)
+      removed += 1
+    }
+    if (removed > 0) this.writeAll(all)
+    return removed
   }
 
   private readAll(): Map<string, InChatConsolidationMarker> {

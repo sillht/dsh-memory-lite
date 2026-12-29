@@ -4,9 +4,15 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { MemorySessionSnapshot } from '../src/host-contracts.ts'
+import type { MemoryRevision } from '../src/protocol.ts'
 import { MarkdownMemoryStore } from '../src/memory-store.ts'
 import { SessionCatalog, hasUserMessagesAfterLastMemoryUpdate } from '../src/session-catalog.ts'
-import { ConsolidationReceiptStore, InChatConsolidationStore } from '../src/consolidation-receipt.ts'
+import {
+  ConsolidationReceiptStore,
+  DEFAULT_ORPHAN_RECEIPT_GRACE_MS,
+  InChatConsolidationStore,
+  createMarkerConsolidationReceipt,
+} from '../src/consolidation-receipt.ts'
 import { isConsolidationWorkspaceCwd } from '../src/consolidation-workspace.ts'
 
 const roots: string[] = []
@@ -433,5 +439,79 @@ describe('Session candidate catalog', () => {
     const listed = await catalog.list()
     expect(listed.sessions.map(s => s.sessionId)).toEqual(['s-corrupt', 's-healthy'])
     expect(warnings.some(msg => msg.includes('s-corrupt'))).toBe(true)
+  })
+
+  it('prunes orphaned receipts and markers on list() while preserving archived, live, and debug files', async () => {
+    const memory = store()
+    const receiptsDir = join(memory.root, 'reviews')
+    const debugDir = join(memory.root, 'debug', `review-${'a'.repeat(64)}`)
+    mkdirSync(debugDir, { recursive: true })
+    const debugFile = join(debugDir, 'attempt-1.jsonl')
+    writeFileSync(debugFile, '{"stage":"test"}\n', 'utf8')
+
+    let nowMs = Date.parse('2026-12-30T00:00:00.000Z')
+    const receipts = new ConsolidationReceiptStore(receiptsDir, () => new Date(nowMs))
+    const inChat = new InChatConsolidationStore(receiptsDir, () => new Date(nowMs))
+    const oldIso = new Date(nowMs).toISOString()
+
+    const rDeleted = createMarkerConsolidationReceipt({
+      reviewId: `review-${'a'.repeat(64)}`,
+      consolidatorVersion: 'test-v1',
+      sourceSessionId: 's-deleted',
+      sourceRevision: 'rev-1',
+      workspaceKey: 'ws-key',
+      workspaceRevision: `sha256:${'0'.repeat(64)}` as MemoryRevision,
+      state: 'skipped',
+    }, oldIso)
+    const rArchived = createMarkerConsolidationReceipt({
+      reviewId: `review-${'b'.repeat(64)}`,
+      consolidatorVersion: 'test-v1',
+      sourceSessionId: 's-archived',
+      sourceRevision: 'rev-1',
+      workspaceKey: 'ws-key',
+      workspaceRevision: `sha256:${'0'.repeat(64)}` as MemoryRevision,
+      state: 'skipped',
+    }, oldIso)
+    const rLive = createMarkerConsolidationReceipt({
+      reviewId: `review-${'c'.repeat(64)}`,
+      consolidatorVersion: 'test-v1',
+      sourceSessionId: 's-live',
+      sourceRevision: 'rev-1',
+      workspaceKey: 'ws-key',
+      workspaceRevision: `sha256:${'0'.repeat(64)}` as MemoryRevision,
+      state: 'skipped',
+    }, oldIso)
+    receipts.write(rDeleted)
+    receipts.write(rArchived)
+    receipts.write(rLive)
+    inChat.record('s-deleted', 'ws-key')
+    inChat.record('s-archived', 'ws-key')
+
+    nowMs += DEFAULT_ORPHAN_RECEIPT_GRACE_MS + 1_000
+
+    const catalog = new SessionCatalog(
+      memory,
+      {
+        listSnapshots: async () => [
+          snapshot('s-archived', 'rev-1', 100, '/work/proj'),
+          snapshot('s-active', 'rev-2', 200, '/work/proj'),
+        ],
+      },
+      { get: id => id === 's-live' ? {} : undefined },
+      receipts,
+      () => ({}),
+      () => false,
+      id => id === 's-archived',
+      inChat,
+    )
+
+    const listed = await catalog.list()
+    expect(listed.sessions.map(s => s.sessionId)).toEqual(['s-active'])
+    expect(receipts.read(rDeleted.reviewId)).toBeUndefined()
+    expect(receipts.read(rArchived.reviewId)).toBeDefined()
+    expect(receipts.read(rLive.reviewId)).toBeDefined()
+    expect(inChat.get('s-deleted')).toBeUndefined()
+    expect(inChat.get('s-archived')).toBeDefined()
+    expect(existsSync(debugFile)).toBe(true)
   })
 })

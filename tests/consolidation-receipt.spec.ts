@@ -7,9 +7,12 @@ import {
   ConsolidationCommitCoordinator,
   ConsolidationReceiptError,
   ConsolidationReceiptStore,
+  DEFAULT_ORPHAN_RECEIPT_GRACE_MS,
+  InChatConsolidationStore,
   type ConsolidationCommitInput,
 } from '../src/consolidation-receipt.ts'
 import type { MemorySessionSnapshot } from '../src/host-contracts.ts'
+import type { MemoryRevision } from '../src/protocol.ts'
 import { MarkdownMemoryStore } from '../src/memory-store.ts'
 import { SessionConsolidator } from '../src/session-consolidator.ts'
 
@@ -364,5 +367,80 @@ describe('ConsolidationReceiptStore', () => {
     expect(latest.get('source-session')?.reviewId).toBe(request.input.reviewId)
     expect(resilient.listCommittingBySourceSession('source-session')).toEqual([])
     expect(warnings.some(msg => msg.includes(`${corruptId}.md`))).toBe(true)
+  })
+
+  it('prunes only eligible orphaned receipts and in-chat markers', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-memory-prune-'))
+    roots.push(root)
+    const dir = join(root, 'reviews')
+    let nowMs = Date.parse('2026-12-30T00:00:00.000Z')
+    const receipts = new ConsolidationReceiptStore(dir, () => new Date(nowMs))
+    const inChat = new InChatConsolidationStore(dir, () => new Date(nowMs))
+
+    // Calling pruneOrphans on an empty directory must not create in-chat-markers.json.
+    expect(inChat.pruneOrphans(new Set())).toBe(0)
+
+    const makeReceipt = (idx: string, sourceSessionId: string, state: 'skipped' | 'committed' | 'committing' | 'provider-failed', at: string) => ({
+      format: 1 as const,
+      reviewId: `review-${idx.repeat(64)}`,
+      consolidatorVersion: 'test-v1',
+      sourceSessionId,
+      sourceRevision: 'rev-1',
+      coveredSeq: null,
+      workspaceKey: 'ws-key',
+      beforeRevision: `sha256:${'0'.repeat(64)}` as MemoryRevision,
+      plannedAfterRevision: `sha256:${'0'.repeat(64)}` as MemoryRevision,
+      state,
+      attempts: state === 'skipped' ? [] : [{ attempt: 1, workerSessionId: null, provider: 'p', model: 'm', status: state === 'committing' ? 'proposed' as const : state }],
+      proposalHash: `sha256:${idx.repeat(64)}`,
+      changes: [],
+      createdAt: at,
+      ...(state === 'committing' ? {} : { completedAt: at }),
+    })
+
+    const oldIso = new Date(nowMs).toISOString()
+    const freshIso = new Date(nowMs + DEFAULT_ORPHAN_RECEIPT_GRACE_MS - 1_000).toISOString()
+    const rOrphanSkipped = makeReceipt('1', 'deleted-skipped', 'skipped', oldIso)
+    const rOrphanFailed = makeReceipt('2', 'deleted-failed', 'provider-failed', oldIso)
+    const rExisting = makeReceipt('3', 'kept-session', 'committed', oldIso)
+    const rCommitting = makeReceipt('4', 'deleted-committing', 'committing', oldIso)
+    const rLive = makeReceipt('5', 'live-session', 'committed', oldIso)
+    const rFresh = makeReceipt('6', 'fresh-deleted', 'committed', freshIso)
+    const rLocked = makeReceipt('7', 'locked-deleted', 'committed', oldIso)
+    for (const r of [rOrphanSkipped, rOrphanFailed, rExisting, rCommitting, rLive, rFresh, rLocked]) {
+      receipts.write(r)
+    }
+
+    inChat.record('deleted-old-marker', 'ws-key')
+    inChat.record('kept-session', 'ws-key')
+    inChat.record('live-session', 'ws-key')
+    nowMs += DEFAULT_ORPHAN_RECEIPT_GRACE_MS + 1_000
+    inChat.record('fresh-deleted', 'ws-key')
+
+    await receipts.withReviewLock(rLocked.reviewId, async () => {
+      const removedReceipts = receipts.pruneOrphans(
+        new Set(['kept-session']),
+        { isLiveSession: id => id === 'live-session' },
+      )
+      expect(removedReceipts).toBe(2)
+    })
+
+    expect(receipts.read(rOrphanSkipped.reviewId)).toBeUndefined()
+    expect(receipts.read(rOrphanFailed.reviewId)).toBeUndefined()
+    expect(receipts.read(rExisting.reviewId)).toBeDefined()
+    expect(receipts.read(rCommitting.reviewId)).toBeDefined()
+    expect(receipts.read(rLive.reviewId)).toBeDefined()
+    expect(receipts.read(rFresh.reviewId)).toBeDefined()
+    expect(receipts.read(rLocked.reviewId)).toBeDefined()
+
+    const removedMarkers = inChat.pruneOrphans(
+      new Set(['kept-session']),
+      { isLiveSession: id => id === 'live-session' },
+    )
+    expect(removedMarkers).toBe(1)
+    expect(inChat.get('deleted-old-marker')).toBeUndefined()
+    expect(inChat.get('kept-session')).toBeDefined()
+    expect(inChat.get('live-session')).toBeDefined()
+    expect(inChat.get('fresh-deleted')).toBeDefined()
   })
 })
