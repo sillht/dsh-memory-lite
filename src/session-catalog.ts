@@ -52,6 +52,12 @@ export class SessionCatalog {
 
     const secondById = groupById(second)
     const duplicateFirstIds = duplicateIds(first)
+    // Use the unfiltered union so archived, subagent, and excluded-cwd Sessions are never pruned.
+    const existingSessionIds = new Set<string>([
+      ...first.map(snapshot => snapshot.header.id),
+      ...second.map(snapshot => snapshot.header.id),
+    ])
+    this.pruneOrphanedReceipts(existingSessionIds)
     const unique = uniqueById(first).filter(snapshot => !isConsolidationWorkerSessionId(snapshot.header.id)
       && snapshot.header.origin === undefined
       && !this.excludeCwd(snapshot.header.cwd)
@@ -154,6 +160,22 @@ export class SessionCatalog {
     if (this.warnedTitleErrors.has(key)) return
     this.warnedTitleErrors.add(key)
     this.warn?.(message)
+  }
+
+  private pruneOrphanedReceipts(existingSessionIds: ReadonlySet<string>): void {
+    const options = { isLiveSession: (id: string) => this.agents.get(id) !== undefined }
+    try {
+      this.receipts?.pruneOrphans(existingSessionIds, options)
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : String(error)
+      this.warn?.(`dsh-memory: failed to prune orphan receipts: ${detail}`)
+    }
+    try {
+      this.inChatStore?.pruneOrphans(existingSessionIds, options)
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : String(error)
+      this.warn?.(`dsh-memory: failed to prune orphan in-chat markers: ${detail}`)
+    }
   }
 
   private receiptSummary(
