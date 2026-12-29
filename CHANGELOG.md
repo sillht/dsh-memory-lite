@@ -8,7 +8,7 @@
 
 ## 一、与原版 `hr98w/dsh-memory` 的核心差异总览
 
-| 维度 | 原版 `hr98w/dsh-memory` (v0.1.5) | 当前 `@sillht/dsh-memory-lite` (v1.5.2) |
+| 维度 | 原版 `hr98w/dsh-memory` (v0.1.5) | 当前 `@sillht/dsh-memory-lite` (v1.5.3) |
 | --- | --- | --- |
 | **全局记忆安全** | 离线会话整理可以修改 `GLOBAL.md`（容易把单项目细节污染到全局） | **三层物理锁死**（提示词 + 工具 Schema + Host 校验），离线整理只改当前工作区，全局记忆仅支持在插件设置页手动编辑，或对话中由用户明确指令触发 `memory_update` 修改 |
 | **提示词结构** | 英文提示词，底层协议与偏好混写 | **双层解耦中文提示词**：底层协议（勿改）与用户偏好（可自由调整）分离，中文优先并强调沉淀踩坑经验 |
@@ -21,6 +21,20 @@
 ---
 
 ## 二、版本详细变更记录
+
+### [1.5.3] - 2026-12-30（修复 DSH 0.4 启动时序 HTTP 405 与孤儿整理回执自动回收）
+
+> 关联单据：[Issue #38](https://github.com/sillht/dsh-memory-lite/issues/38) / [PR #39](https://github.com/sillht/dsh-memory-lite/pull/39)，[Issue #40](https://github.com/sillht/dsh-memory-lite/issues/40) / [PR #41](https://github.com/sillht/dsh-memory-lite/pull/41)
+
+- **为什么要改**：
+  1. 在 DSH `0.4.x` 上，`connection` 服务先于异步 `server.listen()` 的 `webServer` 就绪；`v1.5.2` 移除 `cordis.patch.yml` 对 `connection` row 的覆写后，插件仍只 `inject(['connection'])`，导致 `/memory` RPC 注册时取不到 `webServer` 而静默失败，打开设置页报错 `transport failure for /memory/workspaces/list: HTTP 405`；
+  2. `<memoryRoot>/reviews/` 下的整理回执（`review-*.md`）和对话内标记（`in-chat-markers.json`）此前没有孤儿回收机制，DSH 会话被彻底删除后会在磁盘上永久留存。
+- **具体改动**：
+  1. **补齐 RPC `webServer` 依赖**（`src/index.ts`、`src/host-contracts.ts`、`tests/connection-compat.spec.ts`、`tests/plugin.spec.ts`、`tests/phase1-enhancements.spec.ts`、`scripts/check-memory-rpc.mjs`）：将 `ctx.inject(['connection'], ...)` 改为 `ctx.inject(['connection', 'webServer'], ...)`，并在真实 `dsh-memory` 插件下补齐 `connection` 先就绪、`webServer` 异步后就绪的回归测试与 Headless 用例；不恢复 `cordis.patch.yml` 对标准 `connection` row 的覆写。
+  2. **孤儿整理回执自动回收**（`src/consolidation-receipt.ts`、`src/session-catalog.ts`、`tests/consolidation-receipt.spec.ts`、`tests/session-catalog.spec.ts`）：为 `ConsolidationReceiptStore` 与 `InChatConsolidationStore` 新增 `pruneOrphans()`（默认 10 分钟宽限期 `DEFAULT_ORPHAN_RECEIPT_GRACE_MS`），在 `SessionCatalog.list()` 两次 `listSnapshots()` 均成功且未中断后，按**未过滤**的会话 ID 并集回收已彻底删除会话的孤儿回执与标记；护栏跳过归档/子 Agent/排除工作区会话、活跃会话、`committing` 状态、持锁回执及 10 分钟内写入记录；不触碰显性可控的 `debug/` 日志、`GLOBAL.md`、`workspaces/` 或 UI。
+  3. **测试基线**：`pnpm run check` 通过（**19 个测试文件 / 191 项单测**）。
+
+---
 
 ### [1.5.2] - 2026-12-28（适配 DSH 0.4.x 并清理 0.3.x 历史兼容补丁）
 

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://badgen.net/badge/version/1.5.2/2563EB" alt="version 1.5.2" />
+  <img src="https://badgen.net/badge/version/1.5.3/2563EB" alt="version 1.5.3" />
   <img src="https://badgen.net/badge/DSH/%3E%3D0.4.0-rc.1/3B82F6" alt="DSH >=0.4.0-rc.1" />
   <img src="https://badgen.net/badge/license/MIT/10B981" alt="MIT license" />
 </p>

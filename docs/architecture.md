@@ -118,7 +118,7 @@ memory_update(change without revision)
 
 ## Browser 请求流程
 
-`cordis.patch.yml` 仅向 Host 插入 `dsh-memory` 条目，不再覆写标准 `connection` row：DSH `0.4+` 的 Connection 已在内部处理 `webServer` 注入，且通用 RPC 注册从调用方 `owner.get('webServer')` 读取。当前 DSH 的 `connection.rpc.handle()` 没有 per-channel authority 参数，memory 通道沿用 Connection 的标准 Host/Origin 与 browser-auth 准入，Browser 支持本机与反代/云端 Web 访问，Host 侧在收到 `peer` 元数据时校验 `peer.principal?.kind === 'owner'`（非 `owner` 返回 `forbidden`）。Headless 没有 `connection` 时仍可正常加载 Prompt 与 Tool。历史背景见 [兼容性决策](decisions/implemented/bug-fix/2026-09-10-connection-webserver-injection.md)。
+`cordis.patch.yml` 仅向 Host 插入 `dsh-memory` 条目，不再覆写标准 `connection` row：DSH `0.4+` 的 Connection 已在内部处理 `webServer` 注入，且通用 RPC 注册从调用方 `owner.get('webServer')` 读取。由于 `WebServer` 在异步 `server.listen()` 完成后才就绪，Host 端显式 `ctx.inject(['connection', 'webServer'], ...)`，避免抢跑注册导致 `/memory` 返回 HTTP 405。当前 DSH 的 `connection.rpc.handle()` 没有 per-channel authority 参数，memory 通道沿用 Connection 的标准 Host/Origin 与 browser-auth 准入，Browser 支持本机与反代/云端 Web 访问，Host 侧在收到 `peer` 元数据时校验 `peer.principal?.kind === 'owner'`（非 `owner` 返回 `forbidden`）。Headless 没有 `connection` 时仍可正常加载 Prompt 与 Tool。历史背景见 [兼容性决策](decisions/implemented/bug-fix/2026-09-10-connection-webserver-injection.md)。
 
 ```text
 Memory Settings
@@ -153,7 +153,7 @@ M3 的第一条 Host 边界由 `SessionConsolidator.prepare()` 实现：先取�
 
 当前整理链路已通过真实 Web / Desktop 使用验证，完整状态机与数据契约见 [session-consolidation.md](session-consolidation.md)。
 
-`ConsolidationCommitCoordinator` 实现提交屏障：在同一 review lock 内二次确认 source、比较 frozen Workspace revision，先原子写入不含记忆正文的 `committing` receipt，再通过 `MemoryStore` 执行 CAS。恢复时若开启了审计持久化则从 worker Session 重建完整 plan；无痕模式下若临时 worker Session 不存在，则先检查目标 Workspace 是否已达到 `plannedAfterRevision`（已达到则收敛为 `committed`），否则将该陈旧 receipt 标记为 `internal-error` 并允许安全重跑。`committed`、`no-change` 与 `skipped` 终态直接幂等返回；损坏的 `reviews/*.md` 在列表与恢复扫描时会被隔离并记录 warning，不阻断其他会话。
+`ConsolidationCommitCoordinator` 实现提交屏障：在同一 review lock 内二次确认 source、比较 frozen Workspace revision，先原子写入不含记忆正文的 `committing` receipt，再通过 `MemoryStore` 执行 CAS。恢复时若开启了审计持久化则从 worker Session 重建完整 plan；无痕模式下若临时 worker Session 不存在，则先检查目标 Workspace 是否已达到 `plannedAfterRevision`（已达到则收敛为 `committed`），否则将该陈旧 receipt 标记为 `internal-error` 并允许安全重跑。`committed`、`no-change` 与 `skipped` 终态直接幂等返回；损坏的 `reviews/*.md` 在列表与恢复扫描时会被隔离并记录 warning，不阻断其他会话。`SessionCatalog.list()` 在两次 `listSnapshots()` 均成功且未中断后，使用未过滤的会话 ID 并集调用 `pruneOrphans()` 自动回收已彻底删除会话的孤儿 `reviews/*.md` 与 `in-chat-markers.json` 条目（默认 10 分钟宽限期，跳过归档/活跃/`committing`/持锁回执，不触碰 `debug/`）。
 
 `SessionConsolidationRunner` 在 review lock 内检查既有终态、计算 attempt、执行一个可多轮交互的 worker，并把最终 proposal 交给提交屏障。严格空事件 Session 直接形成 `no-change`，不创建 worker。取消、source changed、非法 proposal、Provider 失败和内部编排错误形成带 attempt 分类的终态 receipt；失败只能由下一次显式调用重试。并发触发同一 review 时，后进入者读取先完成的终态，不会再次调用模型。
 
