@@ -115,4 +115,4 @@ Report only checks actually run.
 
 ## Current status & priority
 
-DSH Memory Lite `v1.5.2` is shipped for DSH `>=0.4.0-rc.1 <1.0.0-0` with stealth direct-LLM consolidation, serial background queue, in-chat coverage detection, failure guidance, and DSH-themed single-column UI. Current priority (`v1.4.1`) is audit hardening (commit barrier `cwd` normalization, crash recovery robustness, single-workspace fault isolation, UI state sync and unsaved-draft protection) and keeping documentation aligned with implementation; see [docs/roadmap.md](docs/roadmap.md).
+DSH Memory Lite `v1.5.3` is shipped for DSH `>=0.4.0-rc.1 <1.0.0-0` with stealth direct-LLM consolidation, serial background queue, in-chat coverage detection, failure guidance, and DSH-themed single-column UI. Current priority (`v1.4.1`) is audit hardening (commit barrier `cwd` normalization, crash recovery robustness, single-workspace fault isolation, UI state sync and unsaved-draft protection) and keeping documentation aligned with implementation; see [docs/roadmap.md](docs/roadmap.md).
