@@ -134,6 +134,7 @@ declare module '@deepseek-ai/cordis' {
     systemPrompt: MemorySystemPrompt
     tools: MemoryToolRegistry
     connection: MemoryHostConnection
+    webServer: unknown
     sessionPersistence: MemorySessionPersistence | MemoryHandleSessionPersistence
     agents: MemoryConsolidationAgents
     sessions: ConsolidationWorkerSessions

@@ -232,6 +232,7 @@ describe('Phase 1 memory optimization enhancements', () => {
         },
       },
     })
+    ctx.provide('webServer', {})
     ctx.provide('sessionPersistence', {
       async listSnapshots() {
         return [
